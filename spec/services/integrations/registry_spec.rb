@@ -33,7 +33,7 @@ RSpec.describe Integrations::Registry do
     it 'returns all providers for a category' do
       providers = described_class.providers_for(:ai)
       expect(providers).to be_a(Hash)
-      expect(providers).to include(:anthropic, :openai, :open_router, :requesty)
+      expect(providers).to include(:anthropic, :openai, :open_router, :requesty, :aimlapi)
     end
 
     it 'returns empty hash for unknown category' do
@@ -205,6 +205,50 @@ RSpec.describe Integrations::Registry do
       model_strings = options.map(&:last)
 
       # Should include models from different providers
+      expect(model_strings.any? { |m| m.start_with?('anthropic/') }).to be true
+      expect(model_strings.any? { |m| m.start_with?('openai/') }).to be true
+    end
+  end
+
+  describe 'AI/ML API provider' do
+    let(:provider) { described_class.provider(:ai, :aimlapi) }
+
+    it 'is registered' do
+      expect(provider).to eq(Integrations::Providers::Aimlapi)
+    end
+
+    it 'has correct display name' do
+      expect(provider.display_name).to eq('AI/ML API')
+    end
+
+    it 'has correct category' do
+      expect(provider.category).to eq(:ai)
+    end
+
+    it 'defines required api_key credential' do
+      expect(provider.credential_fields[:api_key]).to be_present
+      expect(provider.credential_fields[:api_key][:required]).to be true
+    end
+
+    it 'api_key help text mentions aimlapi.com' do
+      expect(provider.credential_fields[:api_key][:help]).to include('aimlapi.com')
+    end
+
+    it 'uses the AI/ML API base URL' do
+      expect(provider::API_BASE_URL).to eq('https://api.aimlapi.com/v1')
+    end
+
+    it 'has a sensible default model' do
+      expect(provider.default_for(:default_model)).to eq('openai/gpt-4.1-mini')
+    end
+
+    it 'defines max_tokens setting' do
+      expect(provider.default_for(:max_tokens)).to eq(4096)
+    end
+
+    it 'includes models from multiple providers in options' do
+      model_strings = provider.setting_fields[:default_model][:options].map(&:last)
+
       expect(model_strings.any? { |m| m.start_with?('anthropic/') }).to be true
       expect(model_strings.any? { |m| m.start_with?('openai/') }).to be true
     end

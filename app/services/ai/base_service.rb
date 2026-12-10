@@ -35,7 +35,7 @@ module Ai
 
       log_request(messages: messages, model: selected_model) do
         # Create a chat instance with the specified model
-        chat_instance = RubyLLM.chat(model: selected_model)
+        chat_instance = build_chat(selected_model)
 
         # Build the conversation from messages array
         # Messages format: [{ role: 'user', content: '...' }, ...]
@@ -131,12 +131,36 @@ module Ai
             # OpenAI client at the Requesty router base URL.
             config.openai_api_key = @integration.credential(:api_key)
             config.openai_api_base = Integrations::Providers::Requesty::API_BASE_URL
+          when 'aimlapi'
+            # Configured per request in #build_chat via RubyLLM.context, so the
+            # global RubyLLM configuration is left untouched.
           end
         else
           # Fall back to ENV variables
           config.anthropic_api_key = ENV['ANTHROPIC_API_KEY'] if ENV['ANTHROPIC_API_KEY'].present?
           config.openai_api_key = ENV['OPENAI_API_KEY'] if ENV['OPENAI_API_KEY'].present?
         end
+      end
+    end
+
+    # Build a RubyLLM chat for the configured provider.
+    #
+    # AI/ML API is OpenAI-compatible. Its model IDs use the provider/model
+    # format, which RubyLLM's registry would otherwise map to OpenRouter, so
+    # the OpenAI provider is selected explicitly. The key and base URL live
+    # in an isolated context, keeping them out of the shared global config
+    # used by other websites in the same process.
+    def build_chat(model)
+      if @integration&.credentials_present? && @integration.provider == 'aimlapi'
+        context = RubyLLM.context do |config|
+          config.openai_api_key = @integration.credential(:api_key)
+          config.openai_api_base = Integrations::Providers::Aimlapi::API_BASE_URL
+          config.openai_organization_id = nil
+          config.openai_project_id = nil
+        end
+        context.chat(model: model, provider: :openai, assume_model_exists: true)
+      else
+        RubyLLM.chat(model: model)
       end
     end
 

@@ -348,4 +348,72 @@ RSpec.describe Ai::BaseService do
       expect(integration.setting(:default_model)).to eq('anthropic/claude-3.5-sonnet')
     end
   end
+
+  describe 'AI/ML API integration' do
+    let!(:integration) { create(:pwb_website_integration, :aimlapi, website: website) }
+    let(:chat_url) { 'https://api.aimlapi.com/v1/chat/completions' }
+    let(:completion_body) do
+      {
+        id: 'chatcmpl-1',
+        object: 'chat.completion',
+        model: 'openai/gpt-4.1-mini',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Hello from AI/ML API' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 5, completion_tokens: 4, total_tokens: 9 }
+      }.to_json
+    end
+
+    before do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with('ANTHROPIC_API_KEY').and_return(nil)
+      allow(ENV).to receive(:[]).with('OPENAI_API_KEY').and_return(nil)
+    end
+
+    it 'sends the chat request with the key to api.aimlapi.com using the configured model' do
+      stub_request(:post, chat_url)
+        .with(
+          headers: { 'Authorization' => 'Bearer aiml-test-key-12345' },
+          body: hash_including('model' => 'openai/gpt-4.1-mini')
+        )
+        .to_return(status: 200, body: completion_body, headers: { 'Content-Type' => 'application/json' })
+
+      response = test_service_class.new(website: website).test_chat([{ role: 'user', content: 'Hi' }])
+
+      expect(response.content).to eq('Hello from AI/ML API')
+      expect(a_request(:post, chat_url)).to have_been_made.once
+    end
+
+    it 'does not send the key to any other host' do
+      stub_request(:post, chat_url)
+        .to_return(status: 200, body: completion_body, headers: { 'Content-Type' => 'application/json' })
+
+      test_service_class.new(website: website).test_chat([{ role: 'user', content: 'Hi' }])
+
+      expect(a_request(:any, /openrouter\.ai|api\.openai\.com|api\.anthropic\.com/)).not_to have_been_made
+    end
+
+    it 'does not follow a redirect to another host with the key' do
+      stub_request(:post, chat_url)
+        .to_return(status: 307, headers: { 'Location' => 'https://evil.example.com/v1/chat/completions' })
+      stub_request(:any, %r{\Ahttps://evil\.example\.com/})
+
+      expect do
+        test_service_class.new(website: website).test_chat([{ role: 'user', content: 'Hi' }])
+      end.to raise_error(StandardError)
+      expect(a_request(:post, chat_url)).to have_been_made.once
+      expect(a_request(:any, %r{\Ahttps://evil\.example\.com/})).not_to have_been_made
+    end
+
+    it 'leaves the global RubyLLM OpenAI configuration untouched' do
+      stub_request(:post, chat_url)
+        .to_return(status: 200, body: completion_body, headers: { 'Content-Type' => 'application/json' })
+
+      before_key = RubyLLM.config.openai_api_key
+      before_base = RubyLLM.config.openai_api_base
+
+      test_service_class.new(website: website).test_chat([{ role: 'user', content: 'Hi' }])
+
+      expect(RubyLLM.config.openai_api_key).to eq(before_key)
+      expect(RubyLLM.config.openai_api_base).to eq(before_base)
+    end
+  end
 end
