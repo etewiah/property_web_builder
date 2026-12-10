@@ -67,6 +67,13 @@ FactoryBot.define do
       settings { { 'default_model' => 'openai/gpt-4o-mini', 'max_tokens' => 4096 } }
     end
 
+    trait :aimlapi do
+      category { 'ai' }
+      provider { 'aimlapi' }
+      credentials { { 'api_key' => 'aiml-test-key-12345' } }
+      settings { { 'default_model' => 'openai/gpt-4.1-mini', 'max_tokens' => 4096 } }
+    end
+
     trait :spp do
       category { 'spp' }
       provider { 'single_property_pages' }
